@@ -25,6 +25,7 @@ import (
 	"github.com/docker/docker-agent/pkg/config/types"
 	"github.com/docker/docker-agent/pkg/effort"
 	"github.com/docker/docker-agent/pkg/hooks/builtins"
+	"github.com/docker/docker-agent/pkg/permissions"
 	"github.com/docker/docker-agent/pkg/runtime"
 	"github.com/docker/docker-agent/pkg/runtime/artifacts"
 	"github.com/docker/docker-agent/pkg/runtime/eventmerge"
@@ -1654,8 +1655,17 @@ func (a *App) PermissionsInfo() *runtime.PermissionsInfo {
 		}
 	}
 
+	// Derive advisory .agentsignore deny rules for display only; live enforcement
+	// stays in the filesystem toolset so gitignore negations (!pattern) work.
+	var ignoreDeny []string
+	if a.session != nil && a.session.WorkingDir != "" {
+		if ignoreChecker := permissions.FromAgentsIgnore(a.session.WorkingDir); ignoreChecker != nil {
+			ignoreDeny = ignoreChecker.DenyPatterns()
+		}
+	}
+
 	// Return nil if no permissions configured at any level
-	if teamPerms == nil && sessionPerms == nil {
+	if teamPerms == nil && sessionPerms == nil && len(ignoreDeny) == 0 {
 		return nil
 	}
 
@@ -1671,6 +1681,7 @@ func (a *App) PermissionsInfo() *runtime.PermissionsInfo {
 		result.Ask = append(result.Ask, teamPerms.Ask...)
 		result.Deny = append(result.Deny, teamPerms.Deny...)
 	}
+	result.Deny = append(result.Deny, ignoreDeny...)
 
 	return result
 }
